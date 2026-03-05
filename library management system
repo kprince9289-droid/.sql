@@ -1,0 +1,176 @@
+Enter password: *****
+Welcome to the MySQL monitor.  Commands end with ; or \g.
+Your MySQL connection id is 1
+Server version: 5.5.22 MySQL Community Server (GPL)
+
+Copyright (c) 2000, 2011, Oracle and/or its affiliates. All rights reserved.
+
+Oracle is a registered trademark of Oracle Corporation and/or its
+affiliates. Other names may be trademarks of their respective
+owners.
+
+Type 'help;' or '\h' for help. Type '\c' to clear the current input statement.
+
+mysql> -- 1. Create the Database
+mysql> CREATE DATABASE MyLibrary;
+Query OK, 1 row affected (0.03 sec)
+
+mysql> USE MyLibrary;
+Database changed
+mysql>
+mysql> -- 2. Create the Books Table
+mysql> CREATE TABLE Books (
+    ->     book_id INT PRIMARY KEY AUTO_INCREMENT,
+    ->     title VARCHAR(100),
+    ->     author VARCHAR(100),
+    ->     status VARCHAR(20) DEFAULT 'Available' -- Is it there or gone?
+    -> );
+Query OK, 0 rows affected (0.02 sec)
+
+mysql>
+mysql> -- 3. Create the Members Table
+mysql> CREATE TABLE Members (
+    ->     member_id INT PRIMARY KEY AUTO_INCREMENT,
+    ->     member_name VARCHAR(100),
+    ->     email VARCHAR(100)
+    -> );
+Query OK, 0 rows affected (0.00 sec)
+
+mysql> -- Add some books
+mysql> INSERT INTO Books (title, author) VALUES ('Harry Potter', 'J.K. Rowling');
+Query OK, 1 row affected (0.00 sec)
+
+mysql> INSERT INTO Books (title, author) VALUES ('The Hobbit', 'J.R.R. Tolkien');
+Query OK, 1 row affected (0.00 sec)
+
+mysql> INSERT INTO Books (title, author) VALUES ('Atomic Habits', 'James Clear');
+Query OK, 1 row affected (0.00 sec)
+
+mysql>
+mysql> -- Add some members
+mysql> INSERT INTO Members (member_name, email) VALUES ('Alice Smith', 'alice@email.com');
+Query OK, 1 row affected (0.01 sec)
+
+mysql> INSERT INTO Members (member_name, email) VALUES ('Bob Jones', 'bob@email.com');
+Query OK, 1 row affected (0.01 sec)
+
+mysql> CREATE TABLE BorrowLog (
+    ->     log_id INT PRIMARY KEY AUTO_INCREMENT,
+    ->     book_id INT,    -- Which book?
+    ->     member_id INT,  -- Which person?
+    ->     borrow_date DATE,
+    ->     FOREIGN KEY (book_id) REFERENCES Books(book_id),
+    ->     FOREIGN KEY (member_id) REFERENCES Members(member_id)
+    -> );
+Query OK, 0 rows affected (0.01 sec)
+
+mysql> INSERT INTO BorrowLog (book_id, member_id, borrow_date)
+    -> VALUES (1, 1, '2026-03-05');
+Query OK, 1 row affected (0.10 sec)
+
+mysql> UPDATE Books
+    -> SET status = 'Borrowed'
+    -> WHERE book_id = 1;
+Query OK, 1 row affected (0.04 sec)
+Rows matched: 1  Changed: 1  Warnings: 0
+
+mysql> SELECT
+    ->     Members.member_name,
+    ->     Books.title,
+    ->     BorrowLog.borrow_date
+    -> FROM BorrowLog
+    -> JOIN Members ON BorrowLog.member_id = Members.member_id
+    -> JOIN Books ON BorrowLog.book_id = Books.book_id;
++-------------+--------------+-------------+
+| member_name | title        | borrow_date |
++-------------+--------------+-------------+
+| Alice Smith | Harry Potter | 2026-03-05  |
++-------------+--------------+-------------+
+1 row in set (0.02 sec)
+
+mysql> UPDATE Books
+    -> SET status = 'Available'
+    -> WHERE book_id = 1;
+Query OK, 1 row affected (0.00 sec)
+Rows matched: 1  Changed: 1  Warnings: 0
+
+mysql> ALTER TABLE BorrowLog
+    -> ADD COLUMN due_date DATE,
+    -> ADD COLUMN return_date DATE;
+Query OK, 1 row affected (0.06 sec)
+Records: 1  Duplicates: 0  Warnings: 0
+
+mysql> -- Bob borrows Book 2 today, due in 14 days
+mysql> INSERT INTO BorrowLog (book_id, member_id, borrow_date, due_date)
+    -> VALUES (2, 2, CURRENT_DATE, DATE_ADD(CURRENT_DATE, INTERVAL 14 DAY));
+Query OK, 1 row affected (0.01 sec)
+
+mysql>
+mysql> -- Don't forget to mark the book as 'Borrowed'!
+mysql> UPDATE Books SET status = 'Borrowed' WHERE book_id = 2;
+Query OK, 1 row affected (0.01 sec)
+Rows matched: 1  Changed: 1  Warnings: 0
+
+mysql> SELECT
+    ->     Members.member_name,
+    ->     Books.title,
+    ->     BorrowLog.due_date
+    -> FROM BorrowLog
+    -> JOIN Members ON BorrowLog.member_id = Members.member_id
+    -> JOIN Books ON BorrowLog.book_id = Books.book_id
+    -> WHERE BorrowLog.return_date IS NULL  -- The book isn't back yet
+    -> AND BorrowLog.due_date < CURRENT_DATE; -- AND the deadline has passed
+Empty set (0.00 sec)
+
+mysql> CREATE VIEW Library_Dashboard AS
+    -> SELECT
+    ->     B.title AS 'Book Name',
+    ->     M.member_name AS 'Borrowed By',
+    ->     L.borrow_date AS 'Date Taken',
+    ->     L.due_date AS 'Return Deadline',
+    ->     CASE
+    ->         WHEN L.return_date IS NOT NULL THEN 'Returned'
+    ->         WHEN L.due_date < CURRENT_DATE THEN 'OVERDUE'
+    ->         ELSE 'On Time'
+    ->     END AS 'Status'
+    -> FROM BorrowLog L
+    -> JOIN Books B ON L.book_id = B.book_id
+    -> JOIN Members M ON L.member_id = M.member_id;
+Query OK, 0 rows affected (0.03 sec)
+
+mysql> SELECT * FROM Library_Dashboard;
++--------------+-------------+------------+-----------------+---------+
+| Book Name    | Borrowed By | Date Taken | Return Deadline | Status  |
++--------------+-------------+------------+-----------------+---------+
+| Harry Potter | Alice Smith | 2026-03-05 | NULL            | On Time |
+| The Hobbit   | Bob Jones   | 2026-03-05 | 2026-03-19      | On Time |
++--------------+-------------+------------+-----------------+---------+
+2 rows in set (0.02 sec)
+
+mysql> -- Alice returns her book today
+mysql> UPDATE BorrowLog
+    -> SET return_date = CURRENT_DATE
+    -> WHERE book_id = 1 AND member_id = 1;
+Query OK, 1 row affected (0.01 sec)
+Rows matched: 1  Changed: 1  Warnings: 0
+
+mysql>
+mysql> -- Put the book back on the shelf
+mysql> UPDATE Books
+    -> SET status = 'Available'
+    -> WHERE book_id = 1;
+Query OK, 0 rows affected (0.00 sec)
+Rows matched: 1  Changed: 0  Warnings: 0
+
+mysql> SELECT
+    ->     M.member_name,
+    ->     B.title,
+    ->     L.due_date
+    -> FROM BorrowLog L
+    -> JOIN Members M ON L.member_id = M.member_id
+    -> JOIN Books B ON L.book_id = B.book_id
+    -> WHERE L.return_date IS NULL
+    -> AND L.due_date BETWEEN CURRENT_DATE AND DATE_ADD(CURRENT_DATE, INTERVAL 3 DAY);
+Empty set (0.01 sec)
+
+mysql>
